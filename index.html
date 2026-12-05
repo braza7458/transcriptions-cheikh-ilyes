@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recherche dans les cours du Cheikh Ilyes</title>
+<style>
+  :root { --vert: #0f6b55; --or: #b8892c; --fond: #f7f5ef; --texte: #1d2a26; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Segoe UI", sans-serif; background: var(--fond); color: var(--texte); }
+  header { background: #fff; border-bottom: 3px solid var(--or); padding: 18px 16px 14px; position: sticky; top: 0; z-index: 2; }
+  h1 { margin: 0 0 10px; font-size: 20px; color: var(--vert); }
+  .ligne { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=search] { flex: 1 1 260px; font-size: 17px; padding: 11px 12px; border: 2px solid var(--vert); border-radius: 10px; }
+  select { font-size: 15px; padding: 10px; border: 1px solid #c9c4b5; border-radius: 10px; background: #fff; max-width: 100%; }
+  .aide { font-size: 13px; color: #5d6b66; margin-top: 8px; }
+  main { max-width: 980px; margin: 0 auto; padding: 14px 16px 60px; }
+  .compte { font-size: 14px; color: #5d6b66; margin: 4px 0 12px; }
+  .video { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .video h2 { font-size: 16px; margin: 0 0 4px; }
+  .meta { font-size: 12px; color: #6b7672; margin-bottom: 8px; }
+  .res { display: block; text-decoration: none; color: inherit; padding: 8px 10px; border-left: 4px solid var(--or); background: #fbfaf6; border-radius: 6px; margin-top: 6px; font-size: 15px; line-height: 1.45; }
+  .res:hover { background: #f1efe6; }
+  .temps { font-weight: 700; color: var(--vert); margin-right: 6px; white-space: nowrap; }
+  mark { background: #f5dc8f; padding: 0 2px; border-radius: 3px; }
+  .trad { display: block; margin-top: 6px; padding: 6px 8px; background: #eef5f2; border-radius: 6px; font-size: 14px; color: #24443b; }
+  .trad::before { content: "Traduction de l'arabe (automatique, à vérifier) : "; font-weight: 700; color: var(--vert); }
+  .plus { font-size: 13px; color: var(--vert); cursor: pointer; margin-top: 6px; display: inline-block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Recherche dans les cours du Cheikh Ilyes</h1>
+  <div class="ligne">
+    <input id="q" type="search" placeholder="Ex. : tape tape, Rabi' al-Madkhali, Riyad as-Salihin…" autofocus>
+    <select id="cat"><option value="">Toutes les catégories</option></select>
+    <select id="annee"><option value="">Toutes les années</option></select>
+  </div>
+  <div class="aide">Les accents et majuscules ne comptent pas. Plusieurs mots = passages qui contiennent tous ces mots (à 15 secondes près). Mettez des guillemets pour une expression exacte : "je vous conseille". Un clic ouvre la vidéo à la bonne seconde. Les passages en arabe ont une traduction automatique (à vérifier), où l'on peut aussi chercher.</div>
+</header>
+<main>
+  <div class="compte" id="compte">Chargement…</div>
+  <div id="liste"></div>
+</main>
+<script src="donnees.js"></script>
+<script>
+const V = window.VIDEOS || [];
+const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[’'`ʿʾ‘-]/g, " ").replace(/\s+/g, " ");
+for (const v of V) { v.pn = v.p.map(p => " " + norm(p[1]).replace(/[^a-z0-9 ]/g, " ").replace(/ +/g, " ")); v.tn = " " + norm(v.t).replace(/[^a-z0-9 ]/g, " ").replace(/ +/g, " "); }
+const cats = [...new Set(V.flatMap(v => v.c))].sort();
+const annees = [...new Set(V.map(v => v.d.slice(0, 4)).filter(Boolean))].sort().reverse();
+const selCat = document.getElementById("cat"), selAn = document.getElementById("annee");
+cats.forEach(c => selCat.add(new Option(c, c)));
+annees.forEach(a => selAn.add(new Option(a, a)));
+const q = document.getElementById("q"), liste = document.getElementById("liste"), compte = document.getElementById("compte");
+const hms = t => `${Math.floor(t / 3600) ? Math.floor(t / 3600) + ":" : ""}${String(Math.floor(t % 3600 / 60)).padStart(Math.floor(t / 3600) ? 2 : 1, "0")}:${String(t % 60).padStart(2, "0")}`;
+const date = d => d ? `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : "";
+const echap = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function termes(texte) {
+  const t = [], re = /"([^"]+)"|(\S+)/g; let m;
+  while ((m = re.exec(texte))) t.push(" " + norm(m[1] || m[2]).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim());
+  return t.filter(x => x.trim().length > 1);
+}
+function surligne(texte, ts) {
+  // surligne sur le texte normalisé, en gardant le texte d'origine (même longueur après normalisation NFD simple)
+  let h = echap(texte);
+  for (const x0 of ts) {
+    const x = x0.trim();
+    const motif = x.split("").map(c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\u0300-\\u036f]?").replace(/ /g, "[ ’'`ʿʾ‘-]");
+    try { h = h.normalize("NFD").replace(new RegExp(`(${motif})`, "gi"), "<mark>$1</mark>").normalize("NFC"); } catch (e) {}
+  }
+  // traduction de l'arabe entre 〔 〕 : affichée dans un encadré
+  return h.replace(/〔([^〕]*)〕/g, '<span class="trad">$1</span>');
+}
+let minuterie;
+function chercher() {
+  const ts = termes(q.value), c = selCat.value, a = selAn.value;
+  const vids = V.filter(v => (!c || v.c.includes(c)) && (!a || v.d.startsWith(a)));
+  if (!ts.length) {
+    compte.textContent = `${vids.length} vidéos. Tapez un ou plusieurs mots pour chercher dans tout ce que le Cheikh a dit.`;
+    liste.innerHTML = vids.slice(0, 60).map(v => `<div class="video"><h2><a href="https://www.youtube.com/watch?v=${v.i}" target="_blank">${echap(v.t)}</a></h2><div class="meta">${date(v.d)} · ${v.c.join(" · ")}</div></div>`).join("");
+    return;
+  }
+  let total = 0; const html = [];
+  for (const v of vids) {
+    const hits = [];
+    for (let k = 0; k < v.p.length; k++) {
+      const fen = v.pn[k] + " " + (v.pn[k + 1] || "");
+      if (ts.every(x => fen.includes(x)) && ts.some(x => v.pn[k].includes(x))) hits.push(k);
+    }
+    const dansTitre = ts.every(x => v.tn.includes(x));
+    if (!hits.length && !dansTitre) continue;
+    total += hits.length;
+    const blocs = hits.map((k, n) => {
+      const t = v.p[k][0], txt = v.p[k][1] + (v.p[k + 1] ? " " + v.p[k + 1][1] : "");
+      return `<a class="res" ${n >= 3 ? 'data-cache="1" style="display:none"' : ""} href="https://www.youtube.com/watch?v=${v.i}&t=${Math.max(0, t - 3)}s" target="_blank"><span class="temps">${hms(t)}</span>${surligne(txt, ts)}</a>`;
+    });
+    html.push({ n: hits.length, h: `<div class="video"><h2><a href="https://www.youtube.com/watch?v=${v.i}" target="_blank">${surligne(v.t, ts)}</a></h2><div class="meta">${date(v.d)} · ${v.c.join(" · ")}${v.s === "W" ? " · texte Whisper" : ""} · ${hits.length} passage(s)</div>${blocs.join("")}${hits.length > 3 ? `<span class="plus" onclick="this.parentNode.querySelectorAll('[data-cache]').forEach(e=>e.style.display='block');this.remove()">Voir les ${hits.length - 3} autres passages</span>` : ""}</div>` });
+  }
+  compte.textContent = `${total} passage(s) dans ${html.length} vidéo(s)`;
+  liste.innerHTML = html.slice(0, 150).map(x => x.h).join("") + (html.length > 150 ? `<p>… ${html.length - 150} autres vidéos : précisez la recherche.</p>` : "");
+}
+[q, selCat, selAn].forEach(e => e.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(chercher, 250); }));
+chercher();
+</script>
+</body>
+</html>
